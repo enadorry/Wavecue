@@ -113,6 +113,7 @@ async function run(){
   await page.click('#rec');await page.waitForTimeout(950);
   const download=page.waitForEvent('download');await page.click('#rec');
   assert.ok((await download).suggestedFilename().endsWith('.webm'));
+  await require('./av.cjs')(page);
   for(const [width,height] of [[1366,768],[1000,730],[720,1050]]){
     await page.setViewportSize({width,height});
     await page.waitForTimeout(240);

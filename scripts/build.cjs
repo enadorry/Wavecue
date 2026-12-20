@@ -12,7 +12,7 @@ const script=[
   "'use strict';",
   'const MARKUP='+JSON.stringify(src('desk.html'))+';',
   'const STYLE='+JSON.stringify(src('theme.css'))+';',
-  ...['core.js','providers.js','visuals.js','desk.js','host.js'].map(src),
+  ...['core.js','providers.js','visuals.js','audio.js','desk.js','host.js'].map(src),
   'launch();'
 ].join('\n');
 fs.mkdirSync('dist',{recursive:true});

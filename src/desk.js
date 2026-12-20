@@ -11,7 +11,7 @@ function Desk(){
   const tmp=node('canvas'),mix=tmp.getContext('2d',{alpha:false}),history=node('canvas'),past=history.getContext('2d',{alpha:false});
   let phase=0,t0=performance.now(),tempo=128,fade=null,taps=[],manualBlack=false,hold=false,mirror=false,invert=false;
   let touchIndex=-1,output=null,projector=null,recording=null,recStream=null,jobBusy=false,jobSlot=-1,latest=null;
-  let analyser=null,audioCtx=null,stream=null,sourceNode=null,musicNode=null,trackURL='',low=0,high=0,freq=null;
+  let sound=null,audioCtx=null,stream=null,sourceNode=null,inputAnalyser=null,trackURL='',low=0,high=0,freq=null,allMuted=false;
   let learn=false,target='',midi=null,bindings={},restoreBusy=false;
   try{bindings=JSON.parse(localStorage.getItem('wavecue-midi-v1')||'{}')||{}}catch{}
   const fmt=(id,v)=>id.startsWith('speed')?Number(v).toFixed(2)+'×':id==='hue'?v+'°':v+'%';
@@ -26,9 +26,11 @@ function Desk(){
     range('control'+d,'level'+d,'明るさ',0,100,100);
     range('control'+d,'speed'+d,'速度',.25,2,1,.05);
     range('control'+d,'zoom'+d,'拡大',100,200,100);
+    range('control'+d,'volume'+d,'音量',0,100,85);
   }
   range('fx','hue','色相',0,359,0);range('fx','echo','残像',0,92,0);range('fx','master','出力',0,100,100);
   range('soundSliders','react','音反応',0,150,65);
+  range('mixVolume','audioMaster','全体音量',0,100,90);
   ranges.mix=$('mix');
   const val=id=>+ranges[id].value;
   const set=(id,value)=>{const el=ranges[id];el.value=value;el.oninput?.()};
@@ -52,10 +54,18 @@ function Desk(){
       const playing=!!slots[i]&&active[deck(i)]===i,waiting=pending[deck(i)]?.i===i;
       b.classList.toggle('live',playing);b.classList.toggle('wait',waiting);
       b.setAttribute('aria-pressed',String(playing));
-      const m=b.querySelector('.marker');m.hidden=!playing&&!waiting;m.textContent=waiting?'NEXT':'LIVE';
-      const text=slots[i]?.name||'＋ 追加';b.querySelector('.lab').textContent=text;b.title=title(i)+'  '+text;
+      const m=b.querySelector('.marker');m.hidden=!playing&&!waiting;m.classList.toggle('paused',playing&&paused[deck(i)]);
+      m.textContent=waiting?'NEXT':paused[deck(i)]?'PAUSE':'LIVE';b.classList.toggle('paired',!!slots[i]?.track);
+      const text=slots[i]?.name||'＋ 追加';b.querySelector('.lab').textContent=text;b.title=title(i)+'  '+text+(slots[i]?.track?'  ♫ '+slots[i].track.file.name:'');
     });
-    for(let d=0;d<2;d++)$('name'+d).textContent=slots[active[d]]?.name||'空き';
+    for(let d=0;d<2;d++){
+      const item=slots[active[d]];
+      $('name'+d).textContent=item?.name||'空き';
+      $('pause'+d).textContent=paused[d]?'再生':'一時停止';on('pause'+d,paused[d]);
+      const t=$('track'+d);
+      t.textContent=item?.track?'♫ '+item.track.file.name:item?.video?'動画の音':item?.scene?'CG':'画像';
+      t.title=t.textContent;
+    }
   }
   function thumb(i){
     const s=slots[i],c=pads[i].querySelector('canvas'),g=c.getContext('2d');
@@ -64,13 +74,71 @@ function Desk(){
     else if(s?.media)fit(g,s.media);
     else{g.fillStyle='#485164';g.fillRect(89,53,14,2);g.fillRect(95,47,2,14)}
   }
+  function updateSound(){
+    if(!sound)return;
+    sound.update(val('mix')/100,$('blend').value!=='source-over',
+      [0,1].map(d=>muted[d]?0:val('volume'+d)/100),
+      allMuted?0:val('audioMaster')/100);
+  }
+  function enableSound(){
+    if(!sound){
+      sound=AudioMixer();
+      audioCtx=sound.context;freq=new Uint8Array(sound.analyser.frequencyBinCount);
+      updateSound();
+    }
+    sound.unlock().catch(report);
+    return sound;
+  }
+  for(const id of ['volume0','volume1','audioMaster'])ranges[id].addEventListener('input',updateSound);
+  $('blend').addEventListener('change',updateSound);
+  const muted=[false,false],paused=[false,false];
+  for(let d=0;d<2;d++){
+    bind('mute'+d,()=>{muted[d]=!muted[d];on('mute'+d,muted[d]);updateSound()});
+    bind('pause'+d,()=>{
+      const item=slots[active[d]];
+      if(!item)return;
+      paused[d]=!paused[d];
+      if(paused[d])pauseItem(item);
+      else startItem(item,d,false);
+      sync();
+    });
+  }
+  bind('muteAll',()=>{
+    allMuted=!allMuted;on('muteAll',allMuted);
+    $('muteAll').textContent=allMuted?'消音解除':'全消音';
+    $('live').textContent=(manualBlack?'● BLACKOUT':'● PROGRAM')+(allMuted?'  /  MUTE':'');
+    updateSound();
+  });
+  function pauseItem(item){
+    if(item?.video)item.media.pause();
+    item?.track?.media.pause();
+  }
+  function startItem(item,d,restart){
+    if(!item.video&&!item.track)return;
+    const bus=enableSound();
+    const media=[];
+    if(item.video){
+      if(item.track){item.media.muted=true;bus.disconnect(item.media)}
+      else bus.route(item.media,d);
+      media.push(item.media);
+    }
+    if(item.track){bus.route(item.track.media,d);media.push(item.track.media)}
+    for(const el of media){
+      el.playbackRate=val('speed'+d);
+      if(restart)el.currentTime=0;
+    }
+    // Trigger both decoders in the same task, including on a quantized cue.
+    Promise.all(media.map(el=>el.play())).catch(e=>{
+      if(slots[active[d]]!==item||paused[d]||e.name==='AbortError')return;
+      pauseItem(item);paused[d]=true;sync();msg('再生できません。パッドをクリックして再試行してください　'+e.message);
+    });
+  }
   function go(i){
     const d=deck(i),s=slots[i];pending[d]=null;
-    if(!s){sync();return}
     const prev=slots[active[d]];
-    if(prev?.video&&prev!==s)prev.media.pause();
-    active[d]=i;s.time=0;
-    if(s.video){s.media.currentTime=0;s.media.playbackRate=val('speed'+d);s.media.play().catch(report)}
+    if(prev!==s)pauseItem(prev);
+    active[d]=i;paused[d]=false;
+    if(s){s.time=0;startItem(s,d,true)}
     sync();
   }
   function cue(i,mouse=false){
@@ -79,15 +147,42 @@ function Desk(){
     const q=+$('quant').value,d=deck(i);
     if(q){pending[d]={i,at:C.quantize(phase,q)};sync()}else go(i);
   }
+  function release(el,url){
+    if(el){
+      sound?.disconnect(el);el.onloadeddata=el.onerror=null;
+      el.pause();el.removeAttribute('src');el.load();
+    }
+    if(url)URL.revokeObjectURL(url);
+  }
   function dropMedia(s){
-    if(s?.video){s.media.pause();s.media.removeAttribute('src');s.media.load()}
-    if(s?.url)URL.revokeObjectURL(s.url);
+    if(s?.track)release(s.track.media,s.track.url);
+    release(s?.video?s.media:null,s?.url);
   }
   function put(i,s){
     const d=deck(i);
     if(pending[d]?.i===i)pending[d]=null;
     dropMedia(slots[i]);slots[i]=s;thumb(i);
     if(active[d]===i)go(i);else sync();
+  }
+  function isAudio(f){
+    return f.type.startsWith('audio/')||/\.(mp3|wav|aac|flac|m4a|oga|opus|ogg)$/i.test(f.name);
+  }
+  function loaded(el,url,event,name){
+    return new Promise((ok,bad)=>{
+      const end=err=>{clearTimeout(timer);el[event]=el.onerror=null;err?bad(err):ok()};
+      const fail=()=>end(Error('読込失敗　'+name+'　対応形式を確認してください'));
+      const timer=setTimeout(fail,25000);
+      el[event]=()=>end();el.onerror=fail;el.src=url;
+    });
+  }
+  async function prepareTrack(file){
+    if(!isAudio(file))throw Error('音楽ファイルを選んでください');
+    const url=URL.createObjectURL(file),media=node('audio');
+    media.preload='auto';media.loop=true;
+    try{await loaded(media,url,'onloadeddata',file.name)}
+    catch(e){release(media,url);throw e}
+    media.onerror=()=>msg('音楽の再生エラー　'+file.name);
+    return {media,url,file};
   }
   async function prepare(file){
     const video=file.type.startsWith('video/')||/\.(webm|mp4|m4v|mov|ogv)$/i.test(file.name);
@@ -96,36 +191,59 @@ function Desk(){
     if(video){media.muted=true;media.loop=true;media.playsInline=true;media.preload='auto'}
     const item={name:file.name,file,media,url,video,time:0};
     try{
-      await new Promise((ok,bad)=>{
-        const fail=()=>{clearTimeout(timer);bad(Error('読込失敗　'+file.name+' 形式を確認してください'))};
-        const timer=setTimeout(fail,25000);
-        media[video?'onloadeddata':'onload']=()=>{clearTimeout(timer);ok()};
-        media.onerror=fail;media.src=url;
-      });
+      await loaded(media,url,video?'onloadeddata':'onload',file.name);
       media.onerror=()=>msg('再生エラー　'+file.name);
       return item;
     }catch(e){media.onerror=null;dropMedia(item);throw e}
   }
   function pick(i=-1){touchIndex=i;$('files').value='';$('files').click()}
   function empty(avoidActive=false){return slots.findIndex((s,i)=>!s&&i!==jobSlot&&(!avoidActive||!active.includes(i)))}
+  async function setTrack(i,file){
+    const old=slots[i];
+    if(restoreBusy||jobSlot===i)return msg('使用中のパッドです');
+    if(old?.track&&file&&!confirm('このパッドの曲を入れ替えますか？'))return;
+    const track=file?await prepareTrack(file):null;
+    if(restoreBusy||slots[i]!==old||jobSlot===i){
+      if(track)release(track.media,track.url);
+      return msg('パッドが変わりました。もう一度選んでください');
+    }
+    const item=old||{...library[7],time:0};
+    if(old?.track)release(old.track.media,old.track.url);
+    item.track=track;slots[i]=item;thumb(i);
+    if(active[deck(i)]===i)go(i);else sync();
+    msg(title(i)+(file?' に音楽を設定　'+file.name:' の追加音楽を外しました'));
+  }
   async function addFiles(list,start=-1){
-    if(restoreBusy)return;
+    if(restoreBusy||!list.length)return;
+    const tracks=list.filter(isAudio),visuals=list.filter(f=>!isAudio(f));
+    if(!visuals.length&&tracks.length===1){
+      if(start<0)await connect('file',tracks[0]);
+      else await setTrack(start,tracks[0]).catch(report);
+      return;
+    }
+    if(tracks.length&&visuals.length&&tracks.length!==visuals.length)
+      return msg('映像と曲は同じ数で追加するか、パッドごとに曲を重ねてください');
     let count=0,failed=[],skipped=0;
-    for(const f of list){
-      let i=start;
-      if(i<0)i=empty();
-      start=-1;
+    for(let j=0;j<Math.max(visuals.length,tracks.length);j++){
+      const i=j===0&&start>=0?start:empty();
       if(i<0||i===jobSlot){skipped++;continue}
-      const prev=slots[i];
+      const prev=slots[i],f=visuals[j],song=tracks[j];
       if(prev&&!confirm(title(i)+' の「'+prev.name+'」を置き換えますか？'))continue;
+      let item;
       try{
-        const item=await prepare(f);
+        item=f?await prepare(f):{...library[7],time:0};
+        if(song)item.track=await prepareTrack(song);
         if(slots[i]!==prev||i===jobSlot||restoreBusy){dropMedia(item);skipped++;continue}
         put(i,item);count++;
-      }catch(e){failed.push(f.name)}
+      }catch(e){dropMedia(item);failed.push(e.message)}
     }
-    msg(count+' 件を追加'+(skipped?'　空き不足・競合 '+skipped+' 件':'')+(failed.length?'　読込失敗 '+failed.join(', '):''));
+    msg(count+' 件を追加'+(tracks.length?'　♫ パッドで映像と曲を同時再生':'')+
+      (skipped?'　空き不足・競合 '+skipped+' 件':'')+(failed.length?'　'+failed.join(', '):''));
   }
+  let pairIndex=-1;
+  $('pairFile').onchange=()=>{
+    const file=$('pairFile').files[0];if(file&&pairIndex>=0)setTrack(pairIndex,file).catch(report);
+  };
   $('files').onchange=()=>addFiles([...$('files').files],touchIndex);
   $('add').onclick=()=>pick();
   window.addEventListener('dragover',e=>e.preventDefault());
@@ -141,7 +259,11 @@ function Desk(){
   function edit(i){
     if(restoreBusy||jobSlot===i)return;
     open(title(i)+'  '+(slots[i]?.name||'空き'),box=>{
-      actionBox(box,'動画・画像を読み込む',()=>pick(i));
+      actionBox(box,'動画・画像・音楽を読み込む',()=>pick(i));
+      if(slots[i]){
+        actionBox(box,slots[i].track?'曲を変更':'曲を重ねる',()=>{pairIndex=i;$('pairFile').value='';$('pairFile').click()});
+        if(slots[i].track)actionBox(box,'曲を外す　'+slots[i].track.file.name,()=>setTrack(i,null).catch(report));
+      }
       if(slots[i]){
         actionBox(box,'パッドから外す',()=>{if(confirm('パッドを空にしますか？')){put(i,null);const d=deck(i);if(active[d]===i){const next=slots.findIndex((s,j)=>s&&deck(j)===d);if(next>=0)go(next)}}});
         if(slots[i].file)actionBox(box,'素材を保存',()=>download(slots[i].file,slots[i].name));
@@ -174,52 +296,72 @@ function Desk(){
     phase=Math.round(phase);
   });
   $('quant').onchange=()=>{if(!+$('quant').value)for(const p of pending)if(p)go(p.i)};
-  $('mix').oninput=()=>{fade=null;on('auto',false)};
+  $('mix').oninput=()=>{fade=null;on('auto',false);updateSound()};
   bind('left',()=>set('mix',0));bind('right',()=>set('mix',100));
   bind('auto',()=>{fade={start:phase,len:+$('duration').value,from:val('mix'),to:val('mix')<50?100:0};on('auto',true)});
-  bind('black',()=>{manualBlack=!manualBlack;on('black',manualBlack);$('live').textContent=manualBlack?'● BLACKOUT':'● PROGRAM'});
+  bind('black',()=>{manualBlack=!manualBlack;on('black',manualBlack);$('live').textContent=(manualBlack?'● BLACKOUT':'● PROGRAM')+(allMuted?'  /  MUTE':'')});
   bind('mirror',()=>{mirror=!mirror;on('mirror',mirror)});
   bind('hold',()=>{hold=!hold;on('hold',hold)});
   bind('invert',()=>{invert=!invert;on('invert',invert)});
   $('reset').onclick=()=>{mirror=invert=hold=false;for(const id of ['mirror','hold','invert'])on(id,false);set('echo',0);set('hue',0);$('blend').value='source-over'};
-  function detachAudio(){
+  const music=$('music');
+  function detachInput(){
     if(stream){for(const t of stream.getTracks()){t.onended=null;t.stop()}stream=null}
-    $('music').pause();$('music').hidden=true;
-    if(sourceNode)sourceNode.disconnect();
-    sourceNode=null;analyser=null;freq=null;
-    if(trackURL){$('music').removeAttribute('src');$('music').load();URL.revokeObjectURL(trackURL);trackURL=''}
-    on('audioOn',false);
+    sourceNode?.disconnect();sourceNode=null;inputAnalyser=null;
+    on('audioOn',!!trackURL);
   }
+  function detachMusic(){
+    if(trackURL){release(music,trackURL);trackURL=''}
+    $('bgmPanel').hidden=true;$('musicName').textContent='';
+    on('audioOn',!!stream);
+  }
+  function pickMusic(){$('audioFile').value='';$('audioFile').click()}
+  $('addMusic').onclick=pickMusic;
+  $('endMusic').onclick=()=>{detachMusic();if(!stream)$('source').value='internal'};
+  bind('musicToggle',()=>{
+    if(!trackURL)return;
+    if(music.paused){enableSound();music.play().catch(report)}else music.pause();
+  });
+  music.onplay=()=>$('musicToggle').textContent='一時停止';
+  music.onpause=()=>$('musicToggle').textContent='再生';
+  bind('loopMusic',()=>{music.loop=!music.loop;on('loopMusic',music.loop)});
   async function connect(kind,file){
     try{
-      detachAudio();if(kind==='internal'){msg('BPM のみで動作中');return}
-      audioCtx??=new AudioContext();
-      const resuming=audioCtx.resume();
-      let media;
-      if(kind==='pc')media=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
-      if(kind==='mic')media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-      await resuming;
+      if(kind==='internal'){detachInput();detachMusic();msg('動画音とBPMで動作中');return}
+      const bus=enableSound();
       if(kind==='file'){
-        const music=$('music');trackURL=URL.createObjectURL(file);music.src=trackURL;music.hidden=false;
-        musicNode??=audioCtx.createMediaElementSource(music);
-        sourceNode=musicNode;sourceNode.connect(audioCtx.destination);
-      }else{
-        stream=media;
-        if(!media?.getAudioTracks().length)throw Error('音声の共有をオンにして再接続してください');
-        for(const t of media.getTracks())t.onended=()=>{$('audioOff').click()};
-        sourceNode=audioCtx.createMediaStreamSource(media);
+        detachMusic();
+        trackURL=URL.createObjectURL(file);music.src=trackURL;
+        music.preload='auto';bus.route(music,2);
+        $('musicName').textContent=file.name;$('musicName').title=file.name;
+        $('bgmPanel').hidden=false;
+        if(!stream)$('source').value='file';
+        await music.play();
+        on('audioOn',true);msg('BGM 再生中　'+file.name+'　パッドを切り替えても曲は続きます');
+        return;
       }
-      analyser=audioCtx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=.68;analyser.minDecibels=-82;analyser.maxDecibels=-15;
-      freq=new Uint8Array(analyser.frequencyBinCount);sourceNode.connect(analyser);
-      if(kind==='file')await $('music').play();
-      on('audioOn',true);msg('入力中　'+(file?.name||$('source').selectedOptions[0].textContent));
-    }catch(e){detachAudio();report(e)}
+      detachInput();
+      const media=kind==='pc'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true})
+        :await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      stream=media;
+      if(!media.getAudioTracks().length)throw Error('音声の共有をオンにして再接続してください');
+      for(const t of media.getTracks())t.onended=()=>{if(stream===media)detachInput()};
+      sourceNode=audioCtx.createMediaStreamSource(media);
+      inputAnalyser=audioCtx.createAnalyser();inputAnalyser.fftSize=2048;inputAnalyser.smoothingTimeConstant=.68;
+      inputAnalyser.minDecibels=-82;inputAnalyser.maxDecibels=-15;sourceNode.connect(inputAnalyser);
+      on('audioOn',true);msg('音反応の入力　'+$('source').selectedOptions[0].textContent+'（録画対象外）');
+    }catch(e){
+      if(kind==='file'&&e.name==='AbortError')return;
+      if(kind==='file')detachMusic();else detachInput();report(e);
+    }
   }
-  $('audioOn').onclick=()=>{const v=$('source').value;if(v==='file'){$('audioFile').value='';$('audioFile').click()}else connect(v)};
-  $('audioOff').onclick=()=>{detachAudio();$('source').value='internal';msg('音声入力を解除しました')};
+  $('audioOn').onclick=()=>{const v=$('source').value;if(v==='file')pickMusic();else connect(v)};
+  $('audioOff').onclick=()=>{detachInput();detachMusic();$('source').value='internal';msg('BGMと外部入力を解除しました。動画の音は各デッキで調整できます')};
   $('audioFile').onchange=()=>{const file=$('audioFile').files[0];if(file)connect('file',file)};
   function analyze(dt){
     let bass=Math.exp(-5.7*(phase%1))*.52,treble=.17;
+    const anyClip=active.some((i,d)=>!paused[d]&&(slots[i]?.track||slots[i]?.video));
+    const analyser=inputAnalyser||((anyClip||!music.paused)?sound?.analyser:null);
     if(analyser){
       analyser.getByteFrequencyData(freq);
       const band=(a,b)=>{
@@ -228,17 +370,33 @@ function Desk(){
         return Math.sqrt(sum/Math.max(1,end-i))/255;
       };
       bass=band(35,175);treble=band(2800,10000);
-    }
+      if(!inputAnalyser&&!bass&&!treble&&music.paused&&!active.some(i=>slots[i]?.track))
+        bass=Math.exp(-5.7*(phase%1))*.52;
+    }else if(freq)freq.fill(0);
     low+=(bass-low)*(1-Math.exp(-dt*(bass>low?32:9)));high+=(treble-high)*(1-Math.exp(-dt*18));
   }
   function drawDeck(d,dt,pulse,top){
     const s=slots[active[d]],g=draw[d],rate=val('speed'+d);
-    const idle=d===1?val('mix')===0:val('mix')===100&&$('blend').value==='source-over';
+    const idle=!paused[d]&&(d===1?val('mix')===0:val('mix')===100&&$('blend').value==='source-over');
     const w=idle&&!fade?Math.min(640,screen.width):screen.width,h=w*9/16;
     if(g.canvas.width!==w){g.canvas.width=w;g.canvas.height=h}
     if(!s){g.fillStyle='#000';g.fillRect(0,0,w,h);return}
-    s.time+=dt*rate;
-    if(s.scene)Art(g,s.scene,s.time,pulse,top,val('react')>0?freq:null);
+    if(!paused[d]){
+      s.time+=dt*rate;
+      if(s.track){
+        const track=s.track.media;
+        if(track.playbackRate!==rate)track.playbackRate=rate;
+        // Let the song run continuously even when the video loop is shorter.
+        if(s.video&&Number.isFinite(s.media.duration)&&s.media.duration>0&&!s.media.seeking&&track.readyState>=2){
+          const target=track.currentTime%s.media.duration;
+          const drift=Math.abs(s.media.currentTime-target);
+          if(Math.min(drift,Math.abs(s.media.duration-drift))>.12)s.media.currentTime=target;
+        }
+      }
+    }
+    if(s.scene){
+      if(!paused[d]||s.time===0)Art(g,s.scene,s.time,pulse,top,val('react')>0&&sound&&(inputAnalyser||!music.paused||s.track||active.some(i=>slots[i]?.video))?freq:null);
+    }
     else{
       if(s.video){
         if(s.media.playbackRate!==rate)s.media.playbackRate=rate;
@@ -292,7 +450,7 @@ function Desk(){
       ranges.mix.value=fade.from+(fade.to-fade.from)*u*u*(3-2*u);
       if(u>=1){fade=null;on('auto',false)}
     }
-    analyze(dt);const pulse=C.clamp(low*val('react')/100),top=C.clamp(high*val('react')/100);
+    updateSound();analyze(dt);const pulse=C.clamp(low*val('react')/100),top=C.clamp(high*val('react')/100);
     for(let d=0;d<2;d++)drawDeck(d,dt,pulse,top);
     if(!hold)composite(pulse);
     program();frames++;
@@ -300,7 +458,7 @@ function Desk(){
       tick=now+60;$('low').value=low;$('high').value=high;
       [...$('beats').children].forEach((el,i)=>el.classList.toggle('hot',Math.floor(phase)%4===i));
       for(let d=0;d<2;d++){
-        const s=slots[active[d]],progress=s?.video?s.media.currentTime/(s.media.duration||1):s?phase%4/4:0;
+        const s=slots[active[d]],el=s?.track?.media||(s?.video?s.media:null),progress=el?el.currentTime/(el.duration||1):s?phase%4/4:0;
         $('pos'+d).style.width=(100*C.clamp(progress))+'%';
       }
     }
@@ -326,10 +484,12 @@ function Desk(){
   $('rec').onclick=()=>{
     if(recording){if(recording.state!=='inactive')recording.stop();return}
     try{
+      const bus=enableSound();
       const parts=[];recStream=screen.captureStream(60);
-      const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+      recStream.addTrack(bus.recordingTrack());
+      const type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
       if(!type)throw Error('この環境でWebMを録画できません');
-      recording=new MediaRecorder(recStream,{mimeType:type,videoBitsPerSecond:14000000});
+      recording=new MediaRecorder(recStream,{mimeType:type,videoBitsPerSecond:14000000,audioBitsPerSecond:192000});
       let bytes=0;
       recording.ondataavailable=e=>{
         if(e.data.size){parts.push(e.data);bytes+=e.data.size}
@@ -340,7 +500,7 @@ function Desk(){
         if(parts.length)download(new Blob(parts,{type:'video/webm'}),'Wavecue-'+Date.now()+'.webm');
         stopRecord();
       };
-      recording.start(1000);on('rec',true);$('rec').textContent='■ 停止';$('size').disabled=true;msg('本番映像を録画中（音声なし、約500 MBまで）');
+      recording.start(1000);on('rec',true);$('rec').textContent='■ 停止';$('size').disabled=true;msg('音声付きで録画中（動画・曲・BGM、約500 MBまで）');
     }catch(e){stopRecord();report(e)}
   };
   function stopRecord(){
@@ -355,7 +515,7 @@ function Desk(){
   $('learn').onclick=()=>learnMode(!learn);
   function actName(id){
     if(id.startsWith('pad'))return title(+id.slice(3));
-    const el=$(id),d=id.match(/^(level|speed|zoom)([01])$/);
+    const el=$(id),d=id.match(/^(level|speed|zoom|volume)([01])$/);
     return (d?(d[2]==='0'?'A ':'B '):'')+(el?.getAttribute('aria-label')||el?.textContent||id);
   }
   function remember(){try{localStorage.setItem('wavecue-midi-v1',JSON.stringify(bindings));return true}catch{return false}}
@@ -434,7 +594,7 @@ function Desk(){
     if(e.code==='KeyG'){e.preventDefault();$('showCreate').click();return}
     if(e.code==='KeyF'){$('perform').click();return}
     const code=e.code.replace(/^(Key|Digit)/,''),i=code.length===1?codes.indexOf(code):-1;
-    const id={Space:'auto',KeyT:'tap',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold'}[e.code];
+    const id={Space:'auto',KeyT:'tap',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold',KeyM:'muteAll'}[e.code];
     if(i>=0){e.preventDefault();cue(i)}
     else if(id&&!(e.target.type==='range'&&e.code.startsWith('Arrow'))){e.preventDefault();act[id]()}
   }
@@ -457,29 +617,38 @@ function Desk(){
   }
   $('save').onclick=async()=>{
     if(restoreBusy||jobBusy)return msg('処理が終わってから保存してください');
-    if(!confirm('このブラウザの保存セットを現在の16パッドで更新します。動画も含まれます。'))return;
+    if(!confirm('このブラウザの保存セットを現在の16パッドで更新します。動画とパッドに重ねた曲も含まれます。'))return;
     $('save').disabled=true;
     try{
-      const data={clips:slots.map(s=>s&&{name:s.name,scene:s.scene,file:s.file}),active:[...active],tempo,
+      const data={clips:slots.map(s=>s&&{name:s.name,scene:s.scene,file:s.file,song:s.track?.file}),active:[...active],tempo,muted:[...muted],
         quant:$('quant').value,duration:$('duration').value,blend:$('blend').value,mirror,invert,
         sliders:Object.fromEntries(Object.keys(ranges).map(id=>[id,val(id)]))};
-      await dbOp(data);msg('このブラウザに保存しました。音楽・入力・APIキーは含みません');
+      await dbOp(data);msg('このブラウザに保存しました。独立BGM・外部入力・APIキーは含みません');
     }catch(e){msg('保存失敗。空き容量を確認してください　'+e.message)}finally{$('save').disabled=false}
   };
   $('restore').onclick=async()=>{
     if(jobBusy||restoreBusy)return msg('処理が完了するまでお待ちください');
-    if(!confirm('保存したセットに戻します。編集中のセットは置き換わります。'))return;
+    if(!confirm('保存したセットに戻します。編集中のセットは置き換わり、選択中の動画と曲が再生されます。'))return;
     restoreBusy=true;const items=[];
     try{
       const saved=await dbOp();
       if(!saved)throw Error('保存されているセットはありません');
       msg('セット読込中…');
-      for(const s of saved.clips)items.push(!s?null:s.file?await prepare(s.file):{scene:C.scene(s.scene),name:s.name,time:0});
+      for(const s of saved.clips){
+        const item=!s?null:s.file?await prepare(s.file):{scene:C.scene(s.scene),name:s.name,time:0};
+        items.push(item);if(s?.song)item.track=await prepareTrack(s.song);
+      }
       pending.fill(null);fade=null;slots.forEach(dropMedia);
       for(let i=0;i<16;i++){slots[i]=items[i];thumb(i)}
       setTempo(saved.tempo);$('quant').value=saved.quant;$('duration').value=saved.duration;$('blend').value=saved.blend;
       for(const [k,v] of Object.entries(saved.sliders))if(ranges[k])set(k,v);
       mirror=saved.mirror;invert=saved.invert;hold=false;on('hold',false);on('mirror',mirror);on('invert',invert);
+      for(let d=0;d<2;d++){
+        muted[d]=!!saved.muted?.[d];on('mute'+d,muted[d]);
+        if(!saved.sliders.hasOwnProperty('volume'+d))set('volume'+d,85);
+      }
+      if(!Object.hasOwn(saved.sliders,'audioMaster'))set('audioMaster',90);
+      updateSound();
       for(let d=0;d<2;d++){active[d]=saved.active[d];go(active[d])}
       msg('保存セットを復元しました');
     }catch(e){for(const item of items)if(item&&!slots.includes(item))dropMedia(item);report(e)}
@@ -615,14 +784,16 @@ function Desk(){
   $('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&$('mode').value!=='fal')$('make').click()});
   $('help').onclick=()=>open('Wavecue  /  操作ガイド',box=>{
     for(const text of [
-      '動画や画像をパッドへドロップ。右クリックで内蔵CGの選択、取り外し、ファイルの保存ができます。動画は無音ループです。',
+      '動画や画像をパッドへドロップ。右クリックで内蔵CGの選択、取り外し、ファイルの保存ができます。動画は音声付きでループします。',
+      '動画と曲をまとめて同じパッドにドロップすると、元音声に代えて曲が流れます。パッドへの曲の追加は右クリックでも可能です。＋ BGM ならパッドを変えても曲は続きます。',
+      'デッキの一時停止は映像と曲に連動。各段の消音で片方だけ、M で全体の音を消します。暗転や静止エフェクトでは音は止まりません。',
       '上段 1～8 はA、下段 Q W E R T Y U I はB。← → で片側へ、Space で自動フェード。通常以外の合成ではBをAに重ねます。',
       'T を曲に合わせてタップ。切替タイミングを選ぶと、押したパッドを指定の拍で呼び出します。音量解析とBPMは独立しています。',
       'G で映像生成を開きます。F で設定欄を隠して演奏モードにします。Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
-      'AUDIO から音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画は本番映像のみです。',
+      'AUDIO から音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画には動画音・重ねた曲・BGMが入ります。マイクとPC共有は解析専用です。',
       'MIDI 接続 → 割当 → 画面のパッドやフェーダーを選ぶ → 実機を操作。割当は機器名、チャンネル、NoteまたはCC番号ごとに保存します。',
       '即興CG は色や動きのキーワードを使います。AIでCG設計 はローカルのOllama、動画生成はComfyUIまたは有料のfalを使います。',
-      'セット保存はこのブラウザの1枠です。音楽・音声接続とAPIキーは保存されません。閉じる前に必要な素材や録画を保存してください。'
+      'セット保存はこのブラウザの1枠です。重ねた曲も保存します。独立BGM・音声接続とAPIキーは保存されません。閉じる前に必要な素材や録画を保存してください。'
     ]){const p=node('p');p.textContent=text;box.append(p)}
   });
   window.addEventListener('beforeunload',e=>{if(recording||jobBusy){e.preventDefault();e.returnValue=true}});

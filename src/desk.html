@@ -9,7 +9,8 @@
 <main>
   <div class="screens">
     <article class="monitor a"><div class="cap"><b>DECK A</b><span id="name0"></span></div><canvas id="view0" width="640" height="360" aria-label="Aのプレビュー"></canvas><div class="progress"><i id="pos0"></i></div>
-    <div class="deckSliders" id="control0"></div></article>
+    <div class="deckSliders" id="control0"></div>
+    <div class="transport"><button id="pause0" data-act="pause0" aria-label="A 再生・一時停止" title="再生・一時停止">一時停止</button><button id="mute0" data-act="mute0" aria-label="A 消音" aria-pressed="false">消音</button><span id="track0">CG</span></div></article>
     <article class="monitor center"><div class="cap"><b id="live">● PROGRAM</b><span id="fps">— fps</span><select id="size" aria-label="出力解像度"><option value="1920">1080p</option><option value="1280">720p</option><option value="960">540p</option></select></div>
     <canvas id="screen" width="1920" height="1080" aria-label="本番出力"></canvas>
     <div class="fade"><button data-act="left" class="a" id="left" title="←">A</button>
@@ -18,7 +19,8 @@
     <select id="duration" aria-label="フェードの長さ"><option value="1">1 拍</option><option value="2">2 拍</option><option value="4" selected>4 拍</option><option value="8">8 拍</option></select></div>
     </article>
     <article class="monitor b"><div class="cap"><b>DECK B</b><span id="name1"></span></div><canvas id="view1" width="640" height="360" aria-label="Bのプレビュー"></canvas><div class="progress"><i id="pos1"></i></div>
-    <div class="deckSliders" id="control1"></div></article>
+    <div class="deckSliders" id="control1"></div>
+    <div class="transport"><button id="pause1" data-act="pause1" aria-label="B 再生・一時停止" title="再生・一時停止">一時停止</button><button id="mute1" data-act="mute1" aria-label="B 消音" aria-pressed="false">消音</button><span id="track1">CG</span></div></article>
   </div>
   <section class="mixbar">
     <div class="group"><label for="blend">合成</label><select id="blend"><option value="source-over">通常</option><option value="screen">スクリーン</option><option value="lighter">加算</option><option value="difference">差の絶対値</option></select></div>
@@ -27,14 +29,20 @@
     <button id="reset">FX解除</button>
   </section>
   <section class="clips">
-    <div class="row"><b>CLIPS</b><span>動画・画像をドロップ　/　右クリックで編集</span><button id="add">＋ 素材を追加</button></div>
+    <div class="row"><b>CLIPS</b><span>動画と曲を一緒にドロップで同時再生　/　右クリックで編集</span><button id="addMusic">＋ BGM</button><button id="add">＋ 素材を追加</button></div>
     <div id="pads0" class="pads a"></div><div id="pads1" class="pads b"></div>
   </section>
   <section class="audio">
-    <b>AUDIO</b><select id="source" aria-label="音源"><option value="internal">BPMのみ</option><option value="file">音楽ファイル</option><option value="mic">マイク・ライン</option><option value="pc">PC音声共有</option></select>
-    <button id="audioOn">接続</button><button id="audioOff">解除</button><audio id="music" controls hidden></audio>
+    <b>AUDIO</b><select id="source" aria-label="音源"><option value="internal">動画音・BPM</option><option value="file">音楽ファイル（BGM）</option><option value="mic">マイク・ライン</option><option value="pc">PC音声共有</option></select>
+    <button id="audioOn">接続</button><button id="audioOff">解除</button><button id="muteAll" data-act="muteAll" title="M">全消音</button>
+    <div id="mixVolume" class="group"></div>
     <div id="soundSliders" class="group"></div>
     <div class="meter"><small>LOW</small><meter id="low" min="0" max="1" value="0"></meter><small>HIGH</small><meter id="high" min="0" max="1" value="0"></meter></div>
+  </section>
+  <section id="bgmPanel" hidden>
+    <b>BGM</b><span id="musicName"></span><audio id="music" controls></audio>
+    <button id="loopMusic" data-act="loopMusic" aria-pressed="false">リピート</button>
+    <button id="musicToggle" data-act="musicToggle">一時停止</button><button id="endMusic">BGM解除</button>
   </section>
   <section class="create" id="createPanel">
     <div class="row"><b>CREATE</b><select id="mode" aria-label="生成方式"><option value="quick">即興CG ・ キーワード</option><option value="ollama">AIでCG設計 ・ Ollama</option><option value="comfy">動画 ・ ComfyUI</option><option value="fal">動画 ・ fal（有料）</option></select>
@@ -46,5 +54,5 @@
   </section>
 </main>
 <footer><span id="msg" role="status">1〜8 で A、Q〜I で B を切替。Space でフェード。</span><span id="midiInfo">MIDI OFF</span><button id="help">使い方</button></footer>
-<input id="files" type="file" hidden multiple accept="video/*,image/*"><input type="file" id="audioFile" accept="audio/*" hidden>
+<input id="files" type="file" hidden multiple accept="video/*,image/*,audio/*,.m4a,.flac"><input type="file" id="audioFile" accept="audio/*,.m4a,.flac" hidden><input type="file" id="pairFile" accept="audio/*,.m4a,.flac" hidden>
 <dialog id="popup"><div class="cap"><b id="title"></b><button id="close">閉じる</button></div><div id="detail"></div></dialog>
