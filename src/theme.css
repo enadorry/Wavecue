@@ -52,3 +52,10 @@ body.play #screen{max-height:calc(100vh - 22vh - 340px)}
   .monitor:not(.center) canvas{max-height:23vh;object-fit:contain}
 }
 @media(max-width:780px){body.play .screens{grid-template-columns:repeat(2,minmax(0,1fr))}body.play #screen{max-height:none}}
+
+#showCreate{color:var(--a);border-color:#356c64}#showCreate.on{color:#071212}
+#createPanel.floating{display:grid;position:fixed;z-index:6;top:70px;inset-inline:5%;background:#161a22;box-shadow:0 14px 50px #020409aa;padding:16px;border-color:#496861;max-height:75vh;overflow:auto}
+#createPanel.floating #job{color:var(--a)}
+#hideCreate{margin-left:auto}
+@media(max-width:1300px){header{gap:6px;padding:7px 10px}.brand{font-size:15px;letter-spacing:1px}header .group{gap:5px}header button,header select{padding:4px 8px}}
+@media(max-width:780px){#createPanel.floating{top:12px;inset-inline:6px}#createPanel.floating .row{align-items:stretch}#createPanel.floating #prompt{flex-basis:100%}}

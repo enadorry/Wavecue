@@ -49,7 +49,7 @@ function Desk(){
   }
   function sync(){
     pads.forEach((b,i)=>{
-      const playing=active[deck(i)]===i,waiting=pending[deck(i)]?.i===i;
+      const playing=!!slots[i]&&active[deck(i)]===i,waiting=pending[deck(i)]?.i===i;
       b.classList.toggle('live',playing);b.classList.toggle('wait',waiting);
       b.setAttribute('aria-pressed',String(playing));
       const m=b.querySelector('.marker');m.hidden=!playing&&!waiting;m.textContent=waiting?'NEXT':'LIVE';
@@ -107,7 +107,7 @@ function Desk(){
     }catch(e){media.onerror=null;dropMedia(item);throw e}
   }
   function pick(i=-1){touchIndex=i;$('files').value='';$('files').click()}
-  function empty(){return slots.findIndex((s,i)=>!s&&i!==jobSlot)}
+  function empty(avoidActive=false){return slots.findIndex((s,i)=>!s&&i!==jobSlot&&(!avoidActive||!active.includes(i)))}
   async function addFiles(list,start=-1){
     if(restoreBusy)return;
     let count=0,failed=[],skipped=0;
@@ -143,7 +143,7 @@ function Desk(){
     open(title(i)+'  '+(slots[i]?.name||'空き'),box=>{
       actionBox(box,'動画・画像を読み込む',()=>pick(i));
       if(slots[i]){
-        actionBox(box,'パッドから外す',()=>{if(confirm('パッドを空にしますか？'))put(i,null)});
+        actionBox(box,'パッドから外す',()=>{if(confirm('パッドを空にしますか？')){put(i,null);const d=deck(i);if(active[d]===i){const next=slots.findIndex((s,j)=>s&&deck(j)===d);if(next>=0)go(next)}}});
         if(slots[i].file)actionBox(box,'素材を保存',()=>download(slots[i].file,slots[i].name));
       }
       library.forEach((s,j)=>actionBox(box,'CG　'+s.name,()=>put(i,{...library[j],time:0})));
@@ -232,7 +232,10 @@ function Desk(){
     low+=(bass-low)*(1-Math.exp(-dt*(bass>low?32:9)));high+=(treble-high)*(1-Math.exp(-dt*18));
   }
   function drawDeck(d,dt,pulse,top){
-    const s=slots[active[d]],g=draw[d],w=screen.width,h=screen.height,rate=val('speed'+d);
+    const s=slots[active[d]],g=draw[d],rate=val('speed'+d);
+    const idle=d===1?val('mix')===0:val('mix')===100&&$('blend').value==='source-over';
+    const w=idle&&!fade?Math.min(640,screen.width):screen.width,h=w*9/16;
+    if(g.canvas.width!==w){g.canvas.width=w;g.canvas.height=h}
     if(!s){g.fillStyle='#000';g.fillRect(0,0,w,h);return}
     s.time+=dt*rate;
     if(s.scene)Art(g,s.scene,s.time,pulse,top,val('react')>0?freq:null);
@@ -244,6 +247,7 @@ function Desk(){
       g.fillStyle='#000';g.fillRect(0,0,w,h);fit(g,s.media,1+.085*pulse);
     }
   }
+  let hasHistory=false;
   function composite(pulse){
     const w=screen.width,h=screen.height,x=val('mix')/100,mode=$('blend').value,normal=mode==='source-over';
     mix.globalCompositeOperation='source-over';mix.globalAlpha=1;mix.fillStyle='#000';mix.fillRect(0,0,w,h);
@@ -255,7 +259,10 @@ function Desk(){
     }
     mix.globalAlpha=1;mix.globalCompositeOperation='source-over';
     const echo=val('echo')/100;
-    if(echo>0){mix.globalAlpha=echo;fit(mix,history,1.009+.012*pulse);mix.globalAlpha=1;past.drawImage(tmp,0,0)}
+    if(echo>0){
+      if(hasHistory){mix.globalAlpha=echo;fit(mix,history,1.009+.012*pulse);mix.globalAlpha=1}
+      past.drawImage(tmp,0,0);hasHistory=true;
+    }else hasHistory=false;
   }
   function program(){
     const w=screen.width,h=screen.height;
@@ -402,7 +409,16 @@ function Desk(){
       row.append(btn);box.append(row);
     }
   });
+  function showCreator(show){
+    $('createPanel').classList.toggle('floating',show);on('showCreate',show);
+    $('hideCreate').hidden=!show;
+    if(show)$('prompt').focus({preventScroll:true});
+    else if($('createPanel').contains(document.activeElement))document.activeElement.blur();
+  }
+  $('showCreate').onclick=()=>showCreator(!$('createPanel').classList.contains('floating'));
+  $('hideCreate').onclick=()=>showCreator(false);
   $('perform').onclick=()=>{
+    showCreator(false);
     const live=document.body.classList.toggle('play');on('perform',live);
     $('perform').textContent=live?'編集に戻る':'演奏';
     if(live)window.scrollTo(0,0);
@@ -415,6 +431,7 @@ function Desk(){
     if(e.code==='Escape'&&learn){learnMode(false);e.preventDefault();return}
     if(e.code==='Escape'){e.preventDefault();act.black();return}
     if(learn||/TEXTAREA|SELECT/.test(e.target.tagName)||e.target.tagName==='INPUT'&&e.target.type!=='range'||e.target.tagName==='AUDIO')return;
+    if(e.code==='KeyG'){e.preventDefault();$('showCreate').click();return}
     if(e.code==='KeyF'){$('perform').click();return}
     const code=e.code.replace(/^(Key|Digit)/,''),i=code.length===1?codes.indexOf(code):-1;
     const id={Space:'auto',KeyT:'tap',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold'}[e.code];
@@ -539,14 +556,17 @@ function Desk(){
   $('getvideo').onclick=()=>{if(latest)download(latest,latest.name)};
   $('make').onclick=async()=>{
     if(jobBusy||restoreBusy)return;
-    const mode=$('mode').value,prompt=$('prompt').value.trim(),i=+$('dest').value<0?empty():+$('dest').value;
+    const mode=$('mode').value,prompt=$('prompt').value.trim(),i=+$('dest').value<0?empty(true):+$('dest').value;
     if(!prompt){$('prompt').focus();return msg('作りたい映像の説明を入力してください')}
     if(i<0)return msg('空きパッドがありません。追加先を選択してください');
     const old=slots[i];
-    if(old&&active[deck(i)]===i)return msg('再生中のパッドには生成できません。別の追加先を選んでください');
+    if(active[deck(i)]===i)return msg('再生中のパッドには生成できません。別の追加先を選んでください');
     if(old&&!confirm(title(i)+' の「'+old.name+'」を生成後に置き換えますか？'))return;
     const opt={mode,prompt};
-    const status=t=>$('job').textContent=t;
+    const status=t=>{
+      $('job').textContent=t;
+      if(!$('createPanel').classList.contains('floating')&&/に追加|生成　|生成完了/.test(t))msg(t);
+    };
     if(mode==='fal'){
       if(!$('key').value.trim())return status('fal キーを入力してください');
       if(!confirm('fal に文章を送り、有料の Wan 2.2 5B（720p・81フレーム）を1件実行します。料金はfalの契約によります。送信しますか？'))return;
@@ -581,7 +601,7 @@ function Desk(){
         }
       }
       let dest=i;
-      if(slots[dest]!==old||active[deck(dest)]===dest||pending[deck(dest)]?.i===dest)dest=empty();
+      if(slots[dest]!==old||active[deck(dest)]===dest||pending[deck(dest)]?.i===dest)dest=empty(true);
       if(dest<0){
         if(clip)dropMedia(clip);
         throw Error(clip?'生成完了。追加先が使用中です。「生成動画を保存」で保存してください':'追加先が使用中です。空きパッドを用意してください');
@@ -598,7 +618,7 @@ function Desk(){
       '動画や画像をパッドへドロップ。右クリックで内蔵CGの選択、取り外し、ファイルの保存ができます。動画は無音ループです。',
       '上段 1～8 はA、下段 Q W E R T Y U I はB。← → で片側へ、Space で自動フェード。通常以外の合成ではBをAに重ねます。',
       'T を曲に合わせてタップ。切替タイミングを選ぶと、押したパッドを指定の拍で呼び出します。音量解析とBPMは独立しています。',
-      'F で設定欄を隠して演奏モードにします。Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
+      'G で映像生成を開きます。F で設定欄を隠して演奏モードにします。Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
       'AUDIO から音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画は本番映像のみです。',
       'MIDI 接続 → 割当 → 画面のパッドやフェーダーを選ぶ → 実機を操作。割当は機器名、チャンネル、NoteまたはCC番号ごとに保存します。',
       '即興CG は色や動きのキーワードを使います。AIでCG設計 はローカルのOllama、動画生成はComfyUIまたは有料のfalを使います。',

@@ -4,7 +4,7 @@
   <input type="number" min="40" max="240" value="128" id="bpm" aria-label="BPM"><small>BPM</small><button id="tap" data-act="tap" title="T">TAP</button>
   <select id="quant" aria-label="切替タイミング"><option value="0">即時切替</option><option value=".3333333333333333">1/3 拍</option><option value="1">1 拍</option><option value="4">4 拍</option></select></div>
   <div class="group"><button id="midi">MIDI 接続</button><button id="learn">割当</button><button id="mapping">一覧</button></div>
-  <div class="group"><button id="perform" title="F">演奏</button><button id="save">セット保存</button><button id="restore">復元</button><button id="rec">● 録画</button><button class="prime" id="output">別画面 ↗</button><button id="black" data-act="black" title="Esc">暗転</button></div>
+  <div class="group"><button id="showCreate" title="G">映像生成 <kbd>G</kbd></button><button id="perform" title="F">演奏</button><button id="save">セット保存</button><button id="restore">復元</button><button id="rec">● 録画</button><button class="prime" id="output">別画面 ↗</button><button id="black" data-act="black" title="Esc">暗転</button></div>
 </header>
 <main>
   <div class="screens">
@@ -36,13 +36,13 @@
     <div id="soundSliders" class="group"></div>
     <div class="meter"><small>LOW</small><meter id="low" min="0" max="1" value="0"></meter><small>HIGH</small><meter id="high" min="0" max="1" value="0"></meter></div>
   </section>
-  <section class="create">
+  <section class="create" id="createPanel">
     <div class="row"><b>CREATE</b><select id="mode" aria-label="生成方式"><option value="quick">即興CG ・ キーワード</option><option value="ollama">AIでCG設計 ・ Ollama</option><option value="comfy">動画 ・ ComfyUI</option><option value="fal">動画 ・ fal（有料）</option></select>
-    <input type="text" id="prompt" placeholder="例　青紫の星空を高速で抜ける、低音で大きく揺れる" maxlength="3000" aria-label="映像の説明"><select id="dest" aria-label="追加先"><option value="-1">空きパッドへ</option></select><button class="prime" id="make">作成</button></div>
+    <input type="text" id="prompt" placeholder="例　青い星空を高速で抜ける、低音で大きく揺れる" maxlength="3000" aria-label="映像の説明"><select id="dest" aria-label="追加先"><option value="-1">空きパッドへ</option></select><button class="prime" id="make">作成</button></div>
     <div id="optollama" hidden><label>ローカルモデル <input type="text" id="model" placeholder="ollama list のモデル名"></label><span>127.0.0.1:11434</span></div>
     <div id="optcomfy" hidden><label>API形式JSON <input type="file" accept=".json" id="graph"></label><label>開始画像（任意） <input type="file" accept="image/png,image/jpeg,image/webp" id="init"></label><label id="promptLabel" hidden>正の入力 <select id="promptNode"></select></label><label id="imageLabel" hidden>画像の入力 <select id="imageNode"></select></label><span id="graphNote">ComfyUI 127.0.0.1:8188　API形式のJSONを選ぶと、書き換える入力を指定できます。</span></div>
     <div id="optfal" hidden><label>fal キー <input type="password" id="key" autocomplete="off"></label><span>Wan 2.2 5B・720p・81フレーム　文章を外部に送ります。キーは保存しません。</span></div>
-    <div class="row"><span id="job" role="status">生成後にパッドで呼び出せます。</span><button id="getvideo" hidden>生成動画を保存</button></div>
+    <div class="row"><span id="job" role="status">生成後にパッドで呼び出せます。</span><button id="getvideo" hidden>生成動画を保存</button><button id="hideCreate" hidden>閉じる</button></div>
   </section>
 </main>
 <footer><span id="msg" role="status">1〜8 で A、Q〜I で B を切替。Space でフェード。</span><span id="midiInfo">MIDI OFF</span><button id="help">使い方</button></footer>

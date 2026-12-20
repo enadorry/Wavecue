@@ -41,8 +41,6 @@ async function run(){
   });
   assert.ok(await pixels()>3000,'program blank');
   await page.screenshot({path:'preview.png',fullPage:true});
-  const qa=await page.screenshot({type:'jpeg',quality:45,fullPage:true});
-  if(process.env.CI)for(const line of qa.toString('base64').match(/.{1,3500}/g))console.log('VISUAL '+line);
   const key=code=>page.keyboard.press(code);
   await key('2');await key('w');
   assert.equal(await page.locator('#pad1').getAttribute('aria-pressed'),'true');
@@ -56,8 +54,10 @@ async function run(){
   await page.click('#learn');await page.click('#mix');
   await page.evaluate(()=>{window.sendTestMIDI(176,45,32);window.sendTestMIDI(176,45,0)});
   assert.equal(await page.inputValue('#mix'),'0');
+  await key('g');await page.waitForSelector('#createPanel.floating');
   await page.fill('#prompt','青い星空');await page.click('#make');
   assert.ok((await page.locator('#job').textContent()).includes('追加'));
+  await page.click('#hideCreate');
   await page.click('#pad4');assert.ok((await page.locator('#name0').textContent()).includes('青い星空'));
   await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;
@@ -93,6 +93,13 @@ async function run(){
   console.log('PASS: audio input and 100 Hz FFT, ComfyUI API graph selectors');
   await page.click('#pad6');
   assert.equal(await page.textContent('#name0'),'test.webm');
+  await page.selectOption('#duration','1');await page.click('#auto');
+  await page.waitForFunction(()=>document.getElementById('mix').value==='100');
+  await page.click('#left');
+  await page.selectOption('#quant','1');await page.click('#pad8');
+  await page.waitForFunction(()=>document.getElementById('pad8').getAttribute('aria-pressed')==='true');
+  await page.selectOption('#quant','0');
+  console.log('PASS: floating creation, automatic fade and beat-quantized cue');
   await page.click('#save');await page.waitForFunction(()=>document.getElementById('msg').textContent.includes('保存しました'));
   await page.click('#pad0');await page.click('#restore');
   await page.waitForFunction(()=>document.getElementById('msg').textContent.includes('復元しました'));
