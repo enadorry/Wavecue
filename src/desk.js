@@ -10,7 +10,7 @@ function Desk(){
   const screen=$('screen'),out=screen.getContext('2d',{alpha:false});
   const tmp=node('canvas'),mix=tmp.getContext('2d',{alpha:false}),history=node('canvas'),past=history.getContext('2d',{alpha:false});
   let phase=0,t0=performance.now(),tempo=128,fade=null,taps=[],manualBlack=false,hold=false,mirror=false,invert=false;
-  let touchIndex=-1,lastPad=-1,output=null,projector=null,recording=null,recStream=null,jobBusy=false,jobSlot=-1,latest=null;
+  let touchIndex=-1,output=null,projector=null,recording=null,recStream=null,jobBusy=false,jobSlot=-1,latest=null;
   let analyser=null,audioCtx=null,stream=null,sourceNode=null,musicNode=null,trackURL='',low=0,high=0,freq=null;
   let learn=false,target='',midi=null,bindings={},restoreBusy=false;
   try{bindings=JSON.parse(localStorage.getItem('wavecue-midi-v1')||'{}')||{}}catch{}
@@ -276,8 +276,8 @@ function Desk(){
   let frames=0,stamp=t0,tick=0,lastDraw=-100;
   function frame(now){
     requestAnimationFrame(frame);
-    if(now-lastDraw<1000/60-.75)return;
-    lastDraw=now;const elapsed=Math.max(0,(now-t0)/1000),dt=Math.min(.1,elapsed);t0=now;
+    if(now<lastDraw-.65)return;
+    lastDraw=lastDraw<now-17?now+1000/60:lastDraw+1000/60;const elapsed=Math.max(0,(now-t0)/1000),dt=Math.min(.1,elapsed);t0=now;
     phase+=elapsed*tempo/60;
     for(const p of pending)if(p&&phase>=p.at)go(p.i);
     if(fade){
@@ -402,11 +402,20 @@ function Desk(){
       row.append(btn);box.append(row);
     }
   });
+  $('perform').onclick=()=>{
+    const live=document.body.classList.toggle('play');on('perform',live);
+    $('perform').textContent=live?'編集に戻る':'演奏';
+    if(live)window.scrollTo(0,0);
+  };
+  document.addEventListener('change',e=>{
+    if(e.target.tagName==='SELECT'||e.target.type==='number')e.target.blur();
+  });
   function keys(e){
     if(e.isComposing||e.repeat||e.ctrlKey||e.metaKey||e.altKey||$('popup').open)return;
     if(e.code==='Escape'&&learn){learnMode(false);e.preventDefault();return}
     if(e.code==='Escape'){e.preventDefault();act.black();return}
     if(learn||/TEXTAREA|SELECT/.test(e.target.tagName)||e.target.tagName==='INPUT'&&e.target.type!=='range'||e.target.tagName==='AUDIO')return;
+    if(e.code==='KeyF'){$('perform').click();return}
     const code=e.code.replace(/^(Key|Digit)/,''),i=code.length===1?codes.indexOf(code):-1;
     const id={Space:'auto',KeyT:'tap',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold'}[e.code];
     if(i>=0){e.preventDefault();cue(i)}
@@ -471,6 +480,56 @@ function Desk(){
       const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=()=>bad(reader.error);reader.readAsDataURL(file);
     });
   }
+  let selectedGraph=null;
+  $('graph').onchange=async()=>{
+    const file=$('graph').files[0];
+    selectedGraph=null;$('promptLabel').hidden=true;$('imageLabel').hidden=true;
+    $('promptNode').replaceChildren();$('imageNode').replaceChildren();
+    if(!file)return;
+    try{
+      if(file.size>2*1024*1024)throw Error('2 MB以下のAPI形式JSONを選んでください');
+      const graph=JSON.parse(await file.text());
+      if(file!==$('graph').files[0])return;
+      if(!graph||graph.nodes||typeof graph!=='object'||Array.isArray(graph))throw Error('API形式のJSONが必要です');
+      const prompts=[],images=[];let markedText=false,markedImage=false;
+      for(const [id,n] of Object.entries(graph)){
+        if(!n?.inputs||typeof n.class_type!=='string')throw Error('ノードの形式を確認してください');
+        const name=String(n._meta?.title||n.class_type).slice(0,42);
+        for(const [key,v] of Object.entries(n.inputs)){
+          if(typeof v!=='string')continue;
+          if(v.includes('{{prompt}}'))markedText=true;
+          if(v==='{{image}}')markedImage=true;
+          const label='#'+id+' '+name+' / '+key;
+          if(key==='image'&&n.class_type.startsWith('LoadImage'))images.push([id,key,label]);
+          else if(/^(text|prompt|positive|text_g|text_l|string|value|positive_prompt)$/i.test(key))prompts.push([id,key,label+'　'+v.slice(0,30)]);
+        }
+      }
+      const fill=(id,rows,empty)=>{
+        const select=$(id);select.add(new Option(empty,''));
+        for(const [key,k,label] of rows)select.add(new Option(label,JSON.stringify([key,k])));
+        if(rows.length===1)select.selectedIndex=1;
+      };
+      if(!markedText&&!prompts.length)throw Error('正の入力が見つかりません。JSONに {{prompt}} を入れてください');
+      if(!markedText){fill('promptNode',prompts,'正の入力を選択');$('promptLabel').hidden=false}
+      if(!markedImage&&images.length){fill('imageNode',images,'画像の入力を選択');$('imageLabel').hidden=false}
+      selectedGraph={graph,markedText,markedImage};
+      $('graphNote').textContent=(markedText?'{{prompt}} を差し替えます。':'指定した欄のみ文章を置き換えます。')+' 既存の画像入力は開始画像を選んだ時だけ差し替えます。';
+    }catch(e){$('graphNote').textContent=e.message}
+  };
+  function buildGraph(image){
+    if(!selectedGraph)throw Error('API形式JSONを読み込んでください');
+    const {graph,markedText,markedImage}=selectedGraph,copy=structuredClone(graph);
+    const apply=(id,tag)=>{
+      const s=$(id).value;
+      if(!s)throw Error(id==='promptNode'?'正の入力を選んでください':'LoadImage の入力を選んでください');
+      const [nodeId,key]=JSON.parse(s);
+      if(!Object.hasOwn(copy,nodeId)||!Object.hasOwn(copy[nodeId].inputs,key))throw Error('該当の入力がありません');
+      copy[nodeId].inputs[key]=tag;
+    };
+    if(!markedText)apply('promptNode','{{prompt}}');
+    if(image&&!markedImage)apply('imageNode','{{image}}');
+    return copy;
+  }
   $('mode').onchange=()=>{
     const mode=$('mode').value;
     for(const m of ['ollama','comfy','fal'])$('opt'+m).hidden=m!==mode;
@@ -501,7 +560,7 @@ function Desk(){
         if(mode==='comfy'){
           const file=$('graph').files[0],img=$('init').files[0];
           if(!file||file.size>2*1024*1024)throw Error('2MB以内のAPI形式JSONを指定してください');
-          opt.graph=JSON.parse(await file.text());
+          opt.graph=buildGraph(img);
           if(img)opt.image=await imageData(img);
         }
         if(mode==='ollama')opt.model=$('model').value.trim();
@@ -539,7 +598,7 @@ function Desk(){
       '動画や画像をパッドへドロップ。右クリックで内蔵CGの選択、取り外し、ファイルの保存ができます。動画は無音ループです。',
       '上段 1～8 はA、下段 Q W E R T Y U I はB。← → で片側へ、Space で自動フェード。通常以外の合成ではBをAに重ねます。',
       'T を曲に合わせてタップ。切替タイミングを選ぶと、押したパッドを指定の拍で呼び出します。音量解析とBPMは独立しています。',
-      'Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
+      'F で設定欄を隠して演奏モードにします。Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
       'AUDIO から音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画は本番映像のみです。',
       'MIDI 接続 → 割当 → 画面のパッドやフェーダーを選ぶ → 実機を操作。割当は機器名、チャンネル、NoteまたはCC番号ごとに保存します。',
       '即興CG は色や動きのキーワードを使います。AIでCG設計 はローカルのOllama、動画生成はComfyUIまたは有料のfalを使います。',
@@ -547,7 +606,9 @@ function Desk(){
     ]){const p=node('p');p.textContent=text;box.append(p)}
   });
   window.addEventListener('beforeunload',e=>{if(recording||jobBusy){e.preventDefault();e.returnValue=true}});
-  window.addEventListener('pagehide',()=>{if(output&&!output.closed)output.close();stream?.getTracks().forEach(t=>t.stop())});
+  window.addEventListener('pagehide',()=>{
+    fetch('closing',{method:'POST',headers:{'X-Wavecue':'1'},keepalive:true}).catch(()=>{});
+    if(output&&!output.closed)output.close();stream?.getTracks().forEach(t=>t.stop())});
   setInterval(()=>post('ping').catch(()=>msg('ローカル接続が切れました。生成するには Wavecue を再起動してください')),15000);
   requestAnimationFrame(frame);
 }

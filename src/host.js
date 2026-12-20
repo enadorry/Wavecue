@@ -3,9 +3,9 @@ function launch(){
   const {randomUUID}=require('node:crypto'),{spawn}=require('node:child_process');
   const origin='http://127.0.0.1:47831',token=randomUUID();
   const base='/'+token+'/', nonce=randomUUID().replaceAll('-','');
-  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wavecue</title><style>'+STYLE+
+  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23161920%22/%3E%3Cpath d=%22M4 24L10 8M12 24L18 8%22 stroke=%22%2359e3c2%22 stroke-width=%224%22/%3E%3Cpath d=%22M20 24L26 8%22 stroke=%22%23ffab70%22 stroke-width=%224%22/%3E%3C/svg%3E"><title>Wavecue</title><style>'+STYLE+
     '</style></head><body>'+MARKUP+'<script nonce="'+nonce+'">'+Core.toString()+'\n'+Art.toString()+'\n('+Desk.toString()+')();</script></body></html>';
-  let last=Date.now(),job=null,docOpen=false;
+  let last=Date.now(),job=null,docOpen=false,timer;
   async function request(url,data=null,key='',media=false){
     const headers={};let body;
     if(key)headers.Authorization='Key '+key;
@@ -56,6 +56,11 @@ function launch(){
       if(!post||req.headers.origin!==origin||req.headers['x-wavecue']!=='1')return reply(403,{});
       last=Date.now();
       if(route==='ping')return reply(200,{ok:true});
+      if(route==='closing'){
+        const closing=last;
+        setTimeout(()=>{if(last===closing&&(!job||job.done)){app.close();app.closeAllConnections();clearInterval(timer)}},2500);
+        return reply(200,{ok:true});
+      }
       if(route==='start'){
         if(job&&!job.done)return reply(409,{error:'別の生成を実行中です'});
         const data=await body(req);
@@ -80,7 +85,7 @@ function launch(){
       const child=spawn(exe,['--app='+url,'--window-size=1390,900'],{stdio:'ignore',windowsHide:false});
       child.on('error',()=>console.error('Edgeで上のURLを開いてください'));child.unref();
     }
-    const timer=setInterval(()=>{
+    timer=setInterval(()=>{
       if(Date.now()-last>(docOpen?150000:300000)&&(!job||job.done)){clearInterval(timer);app.close();app.closeAllConnections()}
     },10000);
   });
