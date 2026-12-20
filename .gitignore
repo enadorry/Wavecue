@@ -1,0 +1,7 @@
+dist/
+node_modules/
+sea-config.json
+preview*.png
+.env
+.env.*
+*.log

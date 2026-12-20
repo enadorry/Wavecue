@@ -1,0 +1,50 @@
+<header>
+  <div class="brand"><i></i>WAVECUE</div>
+  <div class="group compact"><div id="beats" aria-label="拍表示"><i></i><i></i><i></i><i></i></div>
+  <input type="number" min="40" max="240" value="128" id="bpm" aria-label="BPM"><small>BPM</small><button id="tap" data-act="tap" title="T">TAP</button>
+  <select id="quant" aria-label="切替タイミング"><option value="0">即時切替</option><option value=".3333333333333333">1/3 拍</option><option value="1">1 拍</option><option value="4">4 拍</option></select></div>
+  <div class="group"><button id="midi">MIDI 接続</button><button id="learn">割当</button><button id="mapping">一覧</button></div>
+  <div class="group"><button id="save">セット保存</button><button id="restore">復元</button><button id="rec">● 録画</button><button class="prime" id="output">別画面 ↗</button><button id="black" data-act="black" title="Esc">暗転</button></div>
+</header>
+<main>
+  <div class="screens">
+    <article class="monitor a"><div class="cap"><b>DECK A</b><span id="name0"></span></div><canvas id="view0" width="640" height="360" aria-label="Aのプレビュー"></canvas><div class="progress"><i id="pos0"></i></div>
+    <div class="deckSliders" id="control0"></div></article>
+    <article class="monitor center"><div class="cap"><b id="live">● PROGRAM</b><span id="fps">— fps</span><select id="size" aria-label="出力解像度"><option value="1920">1080p</option><option value="1280">720p</option><option value="960">540p</option></select></div>
+    <canvas id="screen" width="1920" height="1080" aria-label="本番出力"></canvas>
+    <div class="fade"><button data-act="left" class="a" id="left" title="←">A</button>
+    <input type="range" min="0" max="100" id="mix" value="0" data-act="mix" aria-label="クロスフェーダー">
+    <button data-act="right" class="b" id="right" title="→">B</button><button data-act="auto" id="auto" title="Space">AUTO</button>
+    <select id="duration" aria-label="フェードの長さ"><option value="1">1 拍</option><option value="2">2 拍</option><option value="4" selected>4 拍</option><option value="8">8 拍</option></select></div>
+    </article>
+    <article class="monitor b"><div class="cap"><b>DECK B</b><span id="name1"></span></div><canvas id="view1" width="640" height="360" aria-label="Bのプレビュー"></canvas><div class="progress"><i id="pos1"></i></div>
+    <div class="deckSliders" id="control1"></div></article>
+  </div>
+  <section class="mixbar">
+    <div class="group"><label for="blend">合成</label><select id="blend"><option value="source-over">通常</option><option value="screen">スクリーン</option><option value="lighter">加算</option><option value="difference">差の絶対値</option></select></div>
+    <div class="group"><button id="mirror" data-act="mirror" title="Z">ミラー</button><button id="invert" data-act="invert" title="X">反転</button><button id="hold" data-act="hold" title="C">静止</button></div>
+    <div id="fx" class="group"></div>
+    <button id="reset">FX解除</button>
+  </section>
+  <section class="clips">
+    <div class="row"><b>CLIPS</b><span>動画・画像をドロップ　/　右クリックで編集</span><button id="add">＋ 素材を追加</button></div>
+    <div id="pads0" class="pads a"></div><div id="pads1" class="pads b"></div>
+  </section>
+  <section class="audio">
+    <b>AUDIO</b><select id="source" aria-label="音源"><option value="internal">BPMのみ</option><option value="file">音楽ファイル</option><option value="mic">マイク・ライン</option><option value="pc">PC音声共有</option></select>
+    <button id="audioOn">接続</button><button id="audioOff">解除</button><audio id="music" controls hidden></audio>
+    <div id="soundSliders" class="group"></div>
+    <div class="meter"><small>LOW</small><meter id="low" min="0" max="1" value="0"></meter><small>HIGH</small><meter id="high" min="0" max="1" value="0"></meter></div>
+  </section>
+  <section class="create">
+    <div class="row"><b>CREATE</b><select id="mode" aria-label="生成方式"><option value="quick">即興CG ・ キーワード</option><option value="ollama">AIでCG設計 ・ Ollama</option><option value="comfy">動画 ・ ComfyUI</option><option value="fal">動画 ・ fal（有料）</option></select>
+    <input type="text" id="prompt" placeholder="例　青紫の星空を高速で抜ける、低音で大きく揺れる" maxlength="3000" aria-label="映像の説明"><select id="dest" aria-label="追加先"><option value="-1">空きパッドへ</option></select><button class="prime" id="make">作成</button></div>
+    <div id="optollama" hidden><label>ローカルモデル <input type="text" id="model" placeholder="ollama list のモデル名"></label><span>127.0.0.1:11434</span></div>
+    <div id="optcomfy" hidden><label>API形式JSON <input type="file" accept=".json" id="graph"></label><label>開始画像（任意） <input type="file" accept="image/png,image/jpeg,image/webp" id="init"></label><span>127.0.0.1:8188　正のプロンプト欄に {{prompt}}、画像を使う場合は LoadImage の image に {{image}} を指定</span></div>
+    <div id="optfal" hidden><label>fal キー <input type="password" id="key" autocomplete="off"></label><span>Wan 2.2 5B・720p・81フレーム　文章を外部に送ります。キーは保存しません。</span></div>
+    <div class="row"><span id="job" role="status">生成後にパッドで呼び出せます。</span><button id="getvideo" hidden>生成動画を保存</button></div>
+  </section>
+</main>
+<footer><span id="msg" role="status">1〜8 で A、Q〜I で B を切替。Space でフェード。</span><span id="midiInfo">MIDI OFF</span><button id="help">使い方</button></footer>
+<input id="files" type="file" hidden multiple accept="video/*,image/*"><input type="file" id="audioFile" accept="audio/*" hidden>
+<dialog id="popup"><div class="cap"><b id="title"></b><button id="close">閉じる</button></div><div id="detail"></div></dialog>
