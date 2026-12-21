@@ -11,8 +11,8 @@ function run(args){
 const script=[
   "'use strict';",
   'const MARKUP='+JSON.stringify(src('desk.html'))+';',
-  'const STYLE='+JSON.stringify(src('theme.css'))+';',
-  ...['core.js','providers.js','visuals.js','audio.js','desk.js','host.js'].map(src),
+  'const STYLE='+JSON.stringify(src('icons.css')+'\n'+src('theme.css'))+';',
+  ...['core.js','providers.js','visuals.js','audio.js','window-ui.js','desk.js','host.js'].map(src),
   'launch();'
 ].join('\n');
 fs.mkdirSync('dist',{recursive:true});

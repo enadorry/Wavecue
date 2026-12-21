@@ -3,8 +3,8 @@ function launch(){
   const {randomUUID}=require('node:crypto'),{spawn}=require('node:child_process');
   const origin='http://127.0.0.1:47831',token=randomUUID();
   const base='/'+token+'/', nonce=randomUUID().replaceAll('-','');
-  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23161920%22/%3E%3Cpath d=%22M4 24L10 8M12 24L18 8%22 stroke=%22%2359e3c2%22 stroke-width=%224%22/%3E%3Cpath d=%22M20 24L26 8%22 stroke=%22%23ffab70%22 stroke-width=%224%22/%3E%3C/svg%3E"><title>Wavecue</title><style>'+STYLE+
-    '</style></head><body>'+MARKUP+'<script nonce="'+nonce+'">'+Core.toString()+'\n'+Art.toString()+'\n'+AudioMixer.toString()+'\n('+Desk.toString()+')();</script></body></html>';
+  const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230067c0%22/%3E%3Cpath d=%22M4 24L10 8M12 24L18 8%22 stroke=%22%23ffffff%22 stroke-width=%224%22/%3E%3Cpath d=%22M20 24L26 8%22 stroke=%22%23a7edff%22 stroke-width=%224%22/%3E%3C/svg%3E"><title>Wavecue</title><style>'+STYLE+
+    '</style></head><body>'+MARKUP+'<script nonce="'+nonce+'">'+Core.toString()+'\n'+Art.toString()+'\n'+AudioMixer.toString()+'\n'+WindowUI.toString()+'\n('+Desk.toString()+')();</script></body></html>';
   let last=Date.now(),job=null,docOpen=false,timer;
   async function request(url,data=null,key='',media=false){
     const headers={};let body;

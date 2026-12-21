@@ -1,6 +1,11 @@
 function Desk(){
   'use strict';
   const C=Core(),$=id=>document.getElementById(id),node=tag=>document.createElement(tag);
+  const ui=WindowUI();
+  function fillSlider(el){
+    const ratio=(+el.value-Number(el.min))/(+el.max-Number(el.min));
+    el.style.setProperty('--fill',(100*ratio).toFixed(2)+'%');
+  }
   const msg=s=>$('msg').textContent=String(s);
   const report=e=>msg(e?.message||String(e));
   const act={},ranges={},pads=[],slots=Array(16).fill(null),active=[0,8],pending=[null,null];
@@ -19,7 +24,7 @@ function Desk(){
     const lab=node('label'),cap=node('span'),el=node('input'),v=node('output');
     cap.textContent=text;el.type='range';el.id=id;el.min=min;el.max=max;el.step=step;el.value=value;el.dataset.act=id;
     el.setAttribute('aria-label',text);lab.className='slide';lab.append(cap,el,v);$(parent).append(lab);
-    el.oninput=()=>{v.textContent=fmt(id,el.value)};el.oninput();
+    el.oninput=()=>{v.textContent=fmt(id,el.value);fillSlider(el)};el.oninput();
     ranges[id]=el;
   }
   for(let d=0;d<2;d++){
@@ -31,7 +36,7 @@ function Desk(){
   range('fx','hue','色相',0,359,0);range('fx','echo','残像',0,92,0);range('fx','master','出力',0,100,100);
   range('soundSliders','react','音反応',0,150,65);
   range('mixVolume','audioMaster','全体音量',0,100,90);
-  ranges.mix=$('mix');
+  ranges.mix=$('mix');fillSlider(ranges.mix);
   const val=id=>+ranges[id].value;
   const set=(id,value)=>{const el=ranges[id];el.value=value;el.oninput?.()};
   const bind=(id,fn)=>{act[id]=fn;$(id).onclick=fn};
@@ -39,6 +44,7 @@ function Desk(){
   function size(){
     const w=+$('size').value,h=w*9/16;
     for(const canvas of [screen,tmp,history,...decks]){canvas.width=w;canvas.height=h}
+    $('outputInfo').textContent=w+' × '+h;
     if(projector){projector.canvas.width=w;projector.canvas.height=h}
     hold=false;on('hold',false);
   }
@@ -55,12 +61,14 @@ function Desk(){
       b.classList.toggle('live',playing);b.classList.toggle('wait',waiting);
       b.setAttribute('aria-pressed',String(playing));
       const m=b.querySelector('.marker');m.hidden=!playing&&!waiting;m.classList.toggle('paused',playing&&paused[deck(i)]);
-      m.textContent=waiting?'NEXT':paused[deck(i)]?'PAUSE':'LIVE';b.classList.toggle('paired',!!slots[i]?.track);
-      const text=slots[i]?.name||'＋ 追加';b.querySelector('.lab').textContent=text;b.title=title(i)+'  '+text+(slots[i]?.track?'  ♫ '+slots[i].track.file.name:'');
+      m.textContent=waiting?'予約':paused[deck(i)]?'停止中':'再生中';b.classList.toggle('empty',!slots[i]);b.classList.toggle('paired',!!slots[i]?.track);
+      const text=slots[i]?.name||'追加';b.querySelector('.lab').textContent=text;b.title=title(i)+'  '+text+(slots[i]?.track?'  ♫ '+slots[i].track.file.name:'');
     });
+    $('count').textContent=slots.filter(Boolean).length+' / 16';
     for(let d=0;d<2;d++){
       const item=slots[active[d]];
-      $('name'+d).textContent=item?.name||'空き';
+      $('name'+d).textContent=item?.name||'空き';$('name'+d).title=item?.name||'空き';
+      $('pause'+d).dataset.icon=paused[d]?'play':'pause';
       $('pause'+d).textContent=paused[d]?'再生':'一時停止';on('pause'+d,paused[d]);
       const t=$('track'+d);
       t.textContent=item?.track?'♫ '+item.track.file.name:item?.video?'動画の音':item?.scene?'CG':'画像';
@@ -103,10 +111,14 @@ function Desk(){
       sync();
     });
   }
+  function refreshLive(){
+    $('live').textContent=(manualBlack?'暗転中':'出力プレビュー')+(allMuted?' ・ 消音中':'');
+    $('live').classList.toggle('off',manualBlack);
+  }
   bind('muteAll',()=>{
     allMuted=!allMuted;on('muteAll',allMuted);
     $('muteAll').textContent=allMuted?'消音解除':'全消音';
-    $('live').textContent=(manualBlack?'● BLACKOUT':'● PROGRAM')+(allMuted?'  /  MUTE':'');
+    refreshLive();
     updateSound();
   });
   function pauseItem(item){
@@ -249,12 +261,15 @@ function Desk(){
   window.addEventListener('dragover',e=>e.preventDefault());
   window.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)addFiles([...e.dataTransfer.files])});
   function open(title,content){
-    $('title').textContent=title;$('detail').replaceChildren();content($('detail'));
+    $('title').textContent=title;$('detail').replaceChildren();
+    $('popup').dataset.type=title.startsWith('Wavecue')?'guide':title.startsWith('MIDI')?'midi':'pad';content($('detail'));
     if(!$('popup').open)$('popup').showModal();
   }
   $('close').onclick=()=>$('popup').close();
   function actionBox(root,text,fn){
-    const btn=node('button');btn.textContent=text;btn.onclick=()=>{$('popup').close();fn()};root.append(btn);
+    const btn=node('button');btn.textContent=text;
+    btn.dataset.icon=text.startsWith('CG')?'frame':text.startsWith('パッド')?'remove':text.startsWith('素材')?'save':text.startsWith('曲')?'note':'open';
+    btn.onclick=()=>{$('popup').close();fn()};root.append(btn);
   }
   function edit(i){
     if(restoreBusy||jobSlot===i)return;
@@ -296,10 +311,10 @@ function Desk(){
     phase=Math.round(phase);
   });
   $('quant').onchange=()=>{if(!+$('quant').value)for(const p of pending)if(p)go(p.i)};
-  $('mix').oninput=()=>{fade=null;on('auto',false);updateSound()};
+  $('mix').oninput=()=>{fillSlider(ranges.mix);fade=null;on('auto',false);updateSound()};
   bind('left',()=>set('mix',0));bind('right',()=>set('mix',100));
   bind('auto',()=>{fade={start:phase,len:+$('duration').value,from:val('mix'),to:val('mix')<50?100:0};on('auto',true)});
-  bind('black',()=>{manualBlack=!manualBlack;on('black',manualBlack);$('live').textContent=(manualBlack?'● BLACKOUT':'● PROGRAM')+(allMuted?'  /  MUTE':'')});
+  bind('black',()=>{manualBlack=!manualBlack;on('black',manualBlack);refreshLive()});
   bind('mirror',()=>{mirror=!mirror;on('mirror',mirror)});
   bind('hold',()=>{hold=!hold;on('hold',hold)});
   bind('invert',()=>{invert=!invert;on('invert',invert)});
@@ -448,6 +463,7 @@ function Desk(){
     if(fade){
       const u=C.clamp((phase-fade.start)/fade.len);
       ranges.mix.value=fade.from+(fade.to-fade.from)*u*u*(3-2*u);
+      fillSlider(ranges.mix);
       if(u>=1){fade=null;on('auto',false)}
     }
     updateSound();analyze(dt);const pulse=C.clamp(low*val('react')/100),top=C.clamp(high*val('react')/100);
@@ -500,11 +516,11 @@ function Desk(){
         if(parts.length)download(new Blob(parts,{type:'video/webm'}),'Wavecue-'+Date.now()+'.webm');
         stopRecord();
       };
-      recording.start(1000);on('rec',true);$('rec').textContent='■ 停止';$('size').disabled=true;msg('音声付きで録画中（動画・曲・BGM、約500 MBまで）');
+      recording.start(1000);on('rec',true);$('rec').textContent='録画停止';$('size').disabled=true;msg('音声付きで録画中（動画・曲・BGM、約500 MBまで）');
     }catch(e){stopRecord();report(e)}
   };
   function stopRecord(){
-    recStream?.getTracks().forEach(t=>t.stop());recording=null;recStream=null;on('rec',false);$('rec').textContent='● 録画';$('size').disabled=false;
+    recStream?.getTracks().forEach(t=>t.stop());recording=null;recStream=null;on('rec',false);$('rec').textContent='録画';$('size').disabled=false;
   }
   function learnMode(value){
     if(value&&!midi){msg('先に MIDI 接続 を押してください');return}
@@ -556,7 +572,7 @@ function Desk(){
   }
   $('midi').onclick=async()=>{
     try{
-      if(midi){midi.onstatechange=null;for(const p of midi.inputs.values()){p.onmidimessage=null;p.close().catch(()=>{})}midi=null;learnMode(false);lastCC.clear();on('midi',false);$('midiInfo').textContent='MIDI OFF';return}
+      if(midi){midi.onstatechange=null;for(const p of midi.inputs.values()){p.onmidimessage=null;p.close().catch(()=>{})}midi=null;learnMode(false);lastCC.clear();on('midi',false);$('midiInfo').textContent='MIDI 未接続';return}
       if(!navigator.requestMIDIAccess)throw Error('EdgeまたはChromeで開いてください');
       midi=await navigator.requestMIDIAccess({sysex:false});midi.onstatechange=scanMidi;scanMidi();msg('割当 を押して、画面上の割当先を選んでください');
     }catch(e){report(e)}
@@ -571,30 +587,34 @@ function Desk(){
   });
   function showCreator(show){
     $('createPanel').classList.toggle('floating',show);on('showCreate',show);
-    $('hideCreate').hidden=!show;
+    $('createPanel').hidden=!show;
+    $('showCreate').setAttribute('aria-expanded',String(show));
     if(show)$('prompt').focus({preventScroll:true});
-    else if($('createPanel').contains(document.activeElement))document.activeElement.blur();
+    else if($('createPanel').contains(document.activeElement))$('showCreate').focus({preventScroll:true});
   }
   $('showCreate').onclick=()=>showCreator(!$('createPanel').classList.contains('floating'));
-  $('hideCreate').onclick=()=>showCreator(false);
+  $('hideCreate').onclick=$('cancelCreate').onclick=()=>showCreator(false);
   $('perform').onclick=()=>{
     showCreator(false);
     const live=document.body.classList.toggle('play');on('perform',live);
-    $('perform').textContent=live?'編集に戻る':'演奏';
+    $('perform').textContent=live?'編集に戻る':'演奏モード';
+    on('perform',live);
     if(live)window.scrollTo(0,0);
   };
   document.addEventListener('change',e=>{
     if(e.target.tagName==='SELECT'||e.target.type==='number')e.target.blur();
   });
   function keys(e){
+    if(ui.handleKeys(e))return;
     if(e.isComposing||e.repeat||e.ctrlKey||e.metaKey||e.altKey||$('popup').open)return;
     if(e.code==='Escape'&&learn){learnMode(false);e.preventDefault();return}
     if(e.code==='Escape'){e.preventDefault();act.black();return}
     if(learn||/TEXTAREA|SELECT/.test(e.target.tagName)||e.target.tagName==='INPUT'&&e.target.type!=='range'||e.target.tagName==='AUDIO')return;
+    if(e.code==='KeyT'&&e.shiftKey){e.preventDefault();act.tap();return}
     if(e.code==='KeyG'){e.preventDefault();$('showCreate').click();return}
     if(e.code==='KeyF'){$('perform').click();return}
     const code=e.code.replace(/^(Key|Digit)/,''),i=code.length===1?codes.indexOf(code):-1;
-    const id={Space:'auto',KeyT:'tap',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold',KeyM:'muteAll'}[e.code];
+    const id={Space:'auto',ArrowLeft:'left',ArrowRight:'right',KeyZ:'mirror',KeyX:'invert',KeyC:'hold',KeyM:'muteAll'}[e.code];
     if(i>=0){e.preventDefault();cue(i)}
     else if(id&&!(e.target.type==='range'&&e.code.startsWith('Arrow'))){e.preventDefault();act[id]()}
   }
@@ -785,12 +805,13 @@ function Desk(){
   $('help').onclick=()=>open('Wavecue  /  操作ガイド',box=>{
     for(const text of [
       '動画や画像をパッドへドロップ。右クリックで内蔵CGの選択、取り外し、ファイルの保存ができます。動画は音声付きでループします。',
-      '動画と曲をまとめて同じパッドにドロップすると、元音声に代えて曲が流れます。パッドへの曲の追加は右クリックでも可能です。＋ BGM ならパッドを変えても曲は続きます。',
+      '動画と曲をまとめて同じパッドにドロップすると、元音声に代えて曲が流れます。パッドへの曲の追加は右クリックでも可能です。上部の BGM ならパッドを変えても曲は続きます。',
       'デッキの一時停止は映像と曲に連動。各段の消音で片方だけ、M で全体の音を消します。暗転や静止エフェクトでは音は止まりません。',
       '上段 1～8 はA、下段 Q W E R T Y U I はB。← → で片側へ、Space で自動フェード。通常以外の合成ではBをAに重ねます。',
-      'T を曲に合わせてタップ。切替タイミングを選ぶと、押したパッドを指定の拍で呼び出します。音量解析とBPMは独立しています。',
+      'Shift+T を曲に合わせてタップ。切替タイミングを選ぶと、押したパッドを指定の拍で呼び出します。音量解析とBPMは独立しています。',
+      '「表示」でライト・ダーク・Windows 同期を選択できます。Ctrl+O で素材を追加、Ctrl+S で保存、Ctrl+Shift+O で復元します。',
       'G で映像生成を開きます。F で設定欄を隠して演奏モードにします。Z はミラー、X は色反転、C は静止。操作画面の Esc で暗転と復帰。別画面はダブルクリックで全画面表示。',
-      'AUDIO から音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画には動画音・重ねた曲・BGMが入ります。マイクとPC共有は解析専用です。',
+      'オーディオから音源を選んで接続。PC音声共有は画面共有ダイアログで音声もオンにします。画面の映像は取り込みません。録画には動画音・重ねた曲・BGMが入ります。マイクとPC共有は解析専用です。',
       'MIDI 接続 → 割当 → 画面のパッドやフェーダーを選ぶ → 実機を操作。割当は機器名、チャンネル、NoteまたはCC番号ごとに保存します。',
       '即興CG は色や動きのキーワードを使います。AIでCG設計 はローカルのOllama、動画生成はComfyUIまたは有料のfalを使います。',
       'セット保存はこのブラウザの1枠です。重ねた曲も保存します。独立BGM・音声接続とAPIキーは保存されません。閉じる前に必要な素材や録画を保存してください。'

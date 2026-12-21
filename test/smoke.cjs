@@ -40,7 +40,7 @@ async function run(){
     let sum=0;for(let i=0;i<p.length;i+=4*193)sum+=p[i]+p[i+1]+p[i+2];return sum;
   });
   assert.ok(await pixels()>3000,'program blank');
-  await page.screenshot({path:'preview.png',fullPage:true});
+  await require('./interface.cjs')(page);
   const key=code=>page.keyboard.press(code);
   await key('2');await key('w');
   assert.equal(await page.locator('#pad1').getAttribute('aria-pressed'),'true');
@@ -74,6 +74,7 @@ async function run(){
     window.dispatchEvent(new DragEvent('drop',{dataTransfer:bag}));
   });
   await page.waitForFunction(()=>document.getElementById('msg').textContent.startsWith('2 件'));
+  await page.click('#showCreate');
   await page.selectOption('#mode','comfy');
   const graph={1:{class_type:'CLIPTextEncode',inputs:{text:'a tunnel'}},2:{class_type:'CLIPTextEncode',inputs:{text:'poor quality'}},3:{class_type:'LoadImage',inputs:{image:'reference.png'}}};
   await page.setInputFiles('#graph',{name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(graph))});
@@ -81,6 +82,7 @@ async function run(){
   assert.equal(await page.locator('#promptNode option').count(),3);
   assert.equal(await page.locator('#imageNode option').count(),2);
   await page.selectOption('#mode','quick');
+  await page.click('#hideCreate');
   const wav=Buffer.alloc(44+44100*2*5);
   wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
   wav.writeUInt32LE(44100,24);wav.writeUInt32LE(88200,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
