@@ -2,10 +2,6 @@
 const assert=require('node:assert/strict');
 module.exports=async function checkUI(page){
 
-  async function checkRender(kind){
-    const sample=await page.screenshot({type:'jpeg',quality:60,fullPage:false});
-    if(process.env.CI)for(const line of sample.toString('base64').match(/.{1,3500}/g))console.log('RENDER'+kind+' '+line);
-  }
   const theme=()=>page.getAttribute('html','data-theme');
   const assertPads=async()=>{
     const metrics=await page.evaluate(()=>{
@@ -14,6 +10,15 @@ module.exports=async function checkUI(page){
       return [Math.ceil(pads.bottom),Math.floor(bar.top),innerHeight];
     });
     console.log('Visible pads / footer / height',metrics);
+    assert.ok(metrics[0]<=metrics[1]+1&&metrics[0]<=metrics[2]);
+  };
+  const assertAudio=async()=>{
+    const metrics=await page.evaluate(()=>[
+      Math.ceil(document.querySelector('.audio').getBoundingClientRect().bottom),
+      Math.floor(document.querySelector('footer').getBoundingClientRect().top),
+      innerHeight
+    ]);
+    console.log('Layout audio / footer / height',metrics);
     assert.ok(metrics[0]<=metrics[1]+1&&metrics[0]<=metrics[2]);
   };
   const bounds=async()=>{
@@ -29,18 +34,32 @@ module.exports=async function checkUI(page){
   await page.emulateMedia({colorScheme:'light'});
   await page.waitForSelector('html[data-theme=light]');
   await page.evaluate(()=>window.scrollTo(0,0));
-  await checkRender('Light');
-  await bounds();
+  await bounds();await assertAudio();
   await page.screenshot({path:'preview.png',fullPage:true});
   await page.click('#viewMenu');
   await page.click('[data-choice=dark]');
   assert.equal(await theme(),'dark');
   assert.equal(await page.getAttribute('#viewMenu','aria-expanded'),'false');
+  const pageId=()=>page.getAttribute('meta[name="wavecue-page"]','content');
+  const previous=await pageId();
+  assert.ok(previous);
   await page.reload();
   await page.waitForSelector('#pad15');
   assert.equal(await theme(),'dark');
-  await page.waitForTimeout(320);
-  await checkRender('Dark');
+  assert.notEqual(await pageId(),previous);
+  const delayedClose=await page.evaluate(async oldId=>{
+    const r=await fetch('closing',{method:'POST',headers:{'X-Wavecue':'1','X-Wavecue-Page':oldId}});
+    return r.status;
+  },previous);
+  assert.equal(delayedClose,200);
+  // Wait past the host's shutdown delay, then check the actual service.
+  await page.waitForTimeout(2800);
+  const status=await page.evaluate(async()=>{
+    const r=await fetch('ping',{method:'POST',headers:{'X-Wavecue':'1'}});
+    return r.status;
+  });
+  assert.equal(status,200);
+  console.log('PASS: Reload tolerates late close notifications and the local service stays online');
   await page.screenshot({path:'preview-dark.png',fullPage:true});
   await page.click('#fileMenu');
   await page.keyboard.press('ArrowRight');
@@ -68,9 +87,10 @@ module.exports=async function checkUI(page){
   assert.notEqual(await page.getAttribute('#black','aria-pressed'),'true');
   await page.setViewportSize({width:1366,height:768});
   await page.waitForTimeout(180);
-  await checkRender('Laptop');
-  await bounds();await assertPads();
-  await page.setViewportSize({width:1280,height:720});await page.click('#perform');
+  await bounds();await assertPads();await assertAudio();
+  await page.setViewportSize({width:1280,height:720});
+  await page.waitForTimeout(150);await assertPads();await assertAudio();
+  await page.click('#perform');
   await page.waitForTimeout(200);await bounds();await assertPads();
   await page.click('#perform');
   for(const [width,height] of [[1920,1080],[1152,800],[1024,768],[800,1024],[390,844]]){

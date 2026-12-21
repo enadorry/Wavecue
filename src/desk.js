@@ -819,7 +819,8 @@ function Desk(){
   });
   window.addEventListener('beforeunload',e=>{if(recording||jobBusy){e.preventDefault();e.returnValue=true}});
   window.addEventListener('pagehide',()=>{
-    fetch('closing',{method:'POST',headers:{'X-Wavecue':'1'},keepalive:true}).catch(()=>{});
+    const pageId=document.querySelector('meta[name="wavecue-page"]').content;
+    fetch('closing',{method:'POST',headers:{'X-Wavecue':'1','X-Wavecue-Page':pageId},keepalive:true}).catch(()=>{});
     if(output&&!output.closed)output.close();stream?.getTracks().forEach(t=>t.stop())});
   setInterval(()=>post('ping').catch(()=>msg('ローカル接続が切れました。生成するには Wavecue を再起動してください')),15000);
   requestAnimationFrame(frame);

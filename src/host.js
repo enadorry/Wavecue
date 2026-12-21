@@ -5,7 +5,7 @@ function launch(){
   const base='/'+token+'/', nonce=randomUUID().replaceAll('-','');
   const html='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230067c0%22/%3E%3Cpath d=%22M4 24L10 8M12 24L18 8%22 stroke=%22%23ffffff%22 stroke-width=%224%22/%3E%3Cpath d=%22M20 24L26 8%22 stroke=%22%23a7edff%22 stroke-width=%224%22/%3E%3C/svg%3E"><title>Wavecue</title><style>'+STYLE+
     '</style></head><body>'+MARKUP+'<script nonce="'+nonce+'">'+Core.toString()+'\n'+Art.toString()+'\n'+AudioMixer.toString()+'\n'+WindowUI.toString()+'\n('+Desk.toString()+')();</script></body></html>';
-  let last=Date.now(),job=null,docOpen=false,timer;
+  let last=Date.now(),job=null,docOpen=false,pageId=null,timer;
   async function request(url,data=null,key='',media=false){
     const headers={};let body;
     if(key)headers.Authorization='Key '+key;
@@ -51,14 +51,18 @@ function launch(){
       const route=req.url.slice(base.length),post=req.method==='POST';
       if(!route&&req.method==='GET'){
         if(req.headers['sec-fetch-site']==='cross-site')return reply(403,{});
-        last=Date.now();docOpen=true;return reply(200,html,'text/html; charset=utf-8');
+        last=Date.now();docOpen=true;pageId=randomUUID();
+        const page=html.replace('<head>','<head><meta name="wavecue-page" content="'+pageId+'">');
+        return reply(200,page,'text/html; charset=utf-8');
       }
       if(!post||req.headers.origin!==origin||req.headers['x-wavecue']!=='1')return reply(403,{});
+      // A keepalive message from the previous document can arrive after a reload.
+      if(route==='closing'&&req.headers['x-wavecue-page']!==pageId)return reply(200,{ok:true});
       last=Date.now();
       if(route==='ping')return reply(200,{ok:true});
       if(route==='closing'){
-        const closing=last;
-        setTimeout(()=>{if(last===closing&&(!job||job.done)){app.close();app.closeAllConnections();clearInterval(timer)}},2500);
+        const closing=last,closingPage=pageId;
+        setTimeout(()=>{if(pageId===closingPage&&last===closing&&(!job||job.done)){app.close();app.closeAllConnections();clearInterval(timer)}},2500);
         return reply(200,{ok:true});
       }
       if(route==='start'){

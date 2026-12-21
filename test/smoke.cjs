@@ -30,6 +30,10 @@ async function run(){
   });
   page.on('dialog',dialog=>dialog.accept());
   const badResponses=[];
+  page.on('requestfailed',r=>{
+    const error=r.failure()?.errorText;
+    if(r.url().startsWith(url)&&error!=='net::ERR_ABORTED')badResponses.push(error+' '+r.url().slice(url.length));
+  });
   page.on('response',r=>{if(r.status()>=400)badResponses.push(r.status()+' '+new URL(r.url()).pathname.replace(new URL(url).pathname,'/'))});
   await page.goto(url);
   await page.waitForSelector('#pad15');

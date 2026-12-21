@@ -196,12 +196,17 @@ body.play .clips{padding:9px}
   .mixbar{gap:8px}.mixbar .group{gap:5px}#fx{gap:12px;padding-inline:10px}
   button,select{font-size:13px}button{padding-inline:9px}
 }
+@media(min-width:961px) and (min-height:881px) and (max-height:1050px){
+  #screen{max-height:min(36vh,calc(84vh - 508px))}
+  .monitor:not(.center) canvas{max-height:min(22vh,calc(84vh - 640px))}
+}
 @media(min-width:961px) and (max-height:880px){
   main{gap:8px;padding:9px 12px}.titlebar{min-height:37px;padding:2px 12px}.toolbar{padding-block:5px}
   section,article.monitor{padding:7px 10px}.screens,.pads{gap:7px}.monitor{gap:5px}.deckSliders{gap:0}
   .transport{padding-top:3px}.transport button{min-height:26px;font-size:12px}
-  #screen{max-height:max(193px,32vh)}.monitor:not(.center) canvas{max-height:min(18vh,155px)}
-  input[type=range]{height:21px}.clips{gap:6px;padding:8px 10px 10px}.pad canvas{max-height:7.6vh}
+  #screen{max-height:clamp(167px,calc(85vh - 436px),34vh)}
+  .monitor:not(.center) canvas{max-height:clamp(86px,calc(85vh - 542px),19vh)}
+  input[type=range]{height:21px}.clips{gap:6px;padding:8px 10px 10px}.pad canvas{max-height:7.1vh}
   .fade{gap:7px;padding-top:2px}.clipTitle{padding:0}
   .audio,.mixbar{padding-block:6px}.pad .lab{padding:3px 7px}
   body.play .pad canvas{max-height:max(42px,7vh)}
